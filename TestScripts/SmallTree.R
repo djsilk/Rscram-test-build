@@ -1,3 +1,4 @@
+library(FaultTree)
 mission_time=8760
 SmallTree<-ftree.make(type="or", label="SmallTree MEF Example")
 SmallTree<-addLogic(SmallTree, at="top", type="and", tag="g1", label="Gate 1")

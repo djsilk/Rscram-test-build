@@ -7,6 +7,7 @@
 RcppExport SEXP attribute_test(SEXP arg1, SEXP arg2, SEXP arg3);
 RcppExport SEXP settings_test(SEXP, SEXP);
 RcppExport SEXP scaffold_test(SEXP, SEXP, SEXP);
+RcppExport SEXP smoke_test(SEXP, SEXP, SEXP);
 RcppExport SEXP gate_test(SEXP, SEXP, SEXP, SEXP);
 RcppExport SEXP gate_test2(SEXP, SEXP, SEXP, SEXP);
 
