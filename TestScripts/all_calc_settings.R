@@ -3,7 +3,7 @@
 # Nine years ago I established how to provide settings for calculations of interest.
 # I am not sure now how I figured this information out. Possibly from example MEF XML files.
 # Possibly by reading source files (doubtful). This file summarizes all I knew at the time.
-# cutsets, probability, and importance.
+# cutsets, probability, importance, and uncertainty.
 
 cutsets_settings<-function(method="mocus") {
 keys<-0
@@ -11,7 +11,7 @@ vals<-switch(method,
 	bdd=0,
 	zbdd=1,
 	mocus=2)
-return(test.settings(keys,vals))
+return(list(keys,vals))
 }
 
 
@@ -23,7 +23,7 @@ if(!mission_time>0) stop("mission_time must be greater than zero")
 keys<-c(keys,8)
 vals<-c(vals,mission_time)
 }
-return(test.settings(keys, vals))
+return(list(keys, vals))
 }
 
 
@@ -35,7 +35,7 @@ if(!mission_time>0) stop("mission_time must be greater than zero")
 keys<-c(keys,8)
 vals<-c(vals,mission_time)
 }
-return(test.settings(keys, vals))
+return(list(keys, vals))
 }
 
 
@@ -65,5 +65,5 @@ keys<-c(keys,11,12)
 vals<-c(vals,ceiling(nbin),ceiling(nbin))
 }
 
-return(test.settings(keys, vals))
+return(list(keys, vals))
 }

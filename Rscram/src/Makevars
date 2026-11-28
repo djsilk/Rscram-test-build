@@ -1,0 +1,2 @@
+BH_INC = $(shell "$(R_HOME)/bin/Rscript" -e "cat(system.file('include', package='BH'))")
+PKG_CXXFLAGS = -I. -isystem "$(BH_INC)"
