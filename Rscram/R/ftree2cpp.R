@@ -3,7 +3,9 @@
 ##
 ftree2cpp<-function(DF, DFname="") {
   if(!FaultTree::test.ftree(DF)) stop("first argument must be a fault tree")
-
+ ## test that no undefined-event is passed through to SCRAM
+	if(any DF$Type==6) stop("undefined events should not be sent to SCRAM")
+  
 ## test that there are no empty gates, all tree leaves must be basic component events
 ## Identify gates and events by ID
 	gids<-DF$ID[which(DF$Type>9)]
@@ -13,13 +15,15 @@ ftree2cpp<-function(DF, DFname="") {
 	}
 
 	if(any(DF$Type==13) || any(DF$Type==15)) {
-	stop("ALARM, and VOTE gates are not implemented for SCRAM calls")
+	stop("depreciated-ALARM, and VOTE gates are not implemented for SCRAM calls")
 	}
 	if(any(DF$Type==14) ) {
 	warning("PRIORITY gates are implemented as AND gates in SCRAM calls")
 	}
 	if(any(DF$Type==3)) {
-	stop("Pure Demand event not implemented for SCRAM calls")
+	warning("Pure Demand event as GLM with probability~=1.0 in SCRAM calls")
+## how do we do this in SCRAM 1/mttf is demand (CFR), mttr must be much larger than 1/CFR, so prob= mttr/(mttr+mttf)~=1.0
+## perhaps mttr (CRT)should be set to mission time MT (second value entry 1/MT)
 	}
 ##  issue warning if default tags must be issued.
 	if(any(DF$Tag[which(DF$Type<9)]=="")) {
