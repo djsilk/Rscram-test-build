@@ -4,7 +4,7 @@
 ftree2cpp<-function(DF, DFname="") {
   if(!FaultTree::test.ftree(DF)) stop("first argument must be a fault tree")
  ## test that no undefined-event is passed through to SCRAM
-	if(any DF$Type==6) stop("undefined events should not be sent to SCRAM")
+	if(any(DF$Type==6) stop("undefined events should not be sent to SCRAM")
   
 ## test that there are no empty gates, all tree leaves must be basic component events
 ## Identify gates and events by ID
