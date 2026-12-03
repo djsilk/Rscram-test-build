@@ -69,34 +69,49 @@ Rcpp::List run_scram(const scram::mef::Gate& root_gate,
   );
 }
 
-RcppExport SEXP calc_test2(SEXP chars_in, SEXP _ints_in, SEXP _nums_in,
+RcppExport SEXP calc_test2r(SEXP chars_in, SEXP _ints_in, SEXP _nums_in,
                            SEXP _set_key, SEXP _set_val) {
   BEGIN_RCPP
 
   // 1. Unpack ftree2cpp flat packed vectors (exact same layout as calc_test / smoke_test)
-  Rcpp::StringVector tag_v(chars_in);
-  int nrows = tag_v.size() - 1;
-  if (nrows <= 0) Rcpp::stop("FaultTree data frame is empty.");
-  std::string tree_name = Rcpp::as<std::string>(tag_v[nrows]);
-  tag_v.erase(nrows);
+							   
+//Rcpp::StringVector tag_v=chars_in;
+Rcpp::StringVector tag_v;							   
+tag_v = Rcpp::clone(Rcpp::StringVector(chars_in));							   
+int df_rows = tag_v.size()-1;
+							   
+//Rcpp::StringVector name[1];
+//name[0]=tag_v[df_rows];
+std::string tree_name = Rcpp::as<std::string>(tag_v[df_rows]);							   
+tag_v.erase(df_rows);
 
-  Rcpp::IntegerVector ints_in(_ints_in);
-  Rcpp::NumericVector nums_in(_nums_in);
+Rcpp::IntegerVector ints_in=_ints_in;
+Rcpp::NumericVector nums_in=_nums_in;
 
-  Rcpp::IntegerVector id_v(ints_in.begin(), ints_in.begin() + nrows);
-  Rcpp::IntegerVector type_v(ints_in.begin() + nrows, ints_in.begin() + 2 * nrows);
-  Rcpp::IntegerVector parent_v(ints_in.begin() + 3 * nrows, ints_in.begin() + 4 * nrows);
+Rcpp::IntegerVector id_v(ints_in.begin(), std::next(ints_in.begin(), df_rows));
+Rcpp::NumericVector cfr_v(nums_in.begin(), std::next(nums_in.begin(), df_rows));
 
-  Rcpp::NumericVector fail_rate_v(nums_in.begin(), nums_in.begin() + nrows);
-  Rcpp::NumericVector probability_v(nums_in.begin() + nrows, nums_in.begin() + 2 * nrows);
-  Rcpp::NumericVector repair_time_v(nums_in.begin() + 2 * nrows, nums_in.begin() + 3 * nrows);
-  Rcpp::NumericVector p2_v(nums_in.begin() + 4 * nrows, nums_in.begin() + 5 * nrows);
+Rcpp::IntegerVector type_v(ints_in.begin()+df_rows, std::next(ints_in.begin()+df_rows, df_rows));
+Rcpp::NumericVector pbf_v(nums_in.begin()+df_rows, std::next(nums_in.begin()+df_rows, df_rows));
+
+Rcpp::IntegerVector etype_v(ints_in.begin()+2*df_rows, std::next(ints_in.begin()+2*df_rows, df_rows));
+Rcpp::NumericVector crt_v(nums_in.begin()+2*df_rows, std::next(nums_in.begin()+2*df_rows, df_rows));
+
+Rcpp::IntegerVector parent_v(ints_in.begin()+3*df_rows, std::next(ints_in.begin()+3*df_rows, df_rows));
+Rcpp::NumericVector p1_v(nums_in.begin()+3*df_rows, std::next(nums_in.begin()+3*df_rows, df_rows));
+
+Rcpp::IntegerVector utype_v(ints_in.begin()+4*df_rows, std::next(ints_in.begin()+4*df_rows, df_rows));
+Rcpp::NumericVector p2_v(nums_in.begin()+4*df_rows, std::next(nums_in.begin()+4*df_rows, df_rows));
+
+Rcpp::NumericVector up1_v(nums_in.begin()+5*df_rows, std::next(nums_in.begin()+5*df_rows, df_rows));
+
+Rcpp::NumericVector up2_v(nums_in.begin()+6*df_rows, std::next(nums_in.begin()+6*df_rows, df_rows));
 
   Rcpp::IntegerVector set_key(_set_key);
   Rcpp::NumericVector set_val(_set_val);
-// nrows is already declared in line 78
- //   int nrows = id_v.size();
-    if (nrows == 0) Rcpp::stop("FaultTree data frame is empty.");
+// df_rows is already declared in line 78
+ //   int df_rows = id_v.size();
+    if (df_rows == 0) Rcpp::stop("FaultTree data frame is empty.");
 
     // 1. Parse Settings
     scram::core::Settings settings;
@@ -172,7 +187,7 @@ RcppExport SEXP calc_test2(SEXP chars_in, SEXP _ints_in, SEXP _nums_in,
     model->Add(std::move(ft_owner));
 
     std::unordered_map<int, int> row_by_id;
-    for (int r = 0; r < nrows; ++r) {
+    for (int r = 0; r < df_rows; ++r) {
       row_by_id[id_v[r]] = r;
     }
 
@@ -182,7 +197,7 @@ RcppExport SEXP calc_test2(SEXP chars_in, SEXP _ints_in, SEXP _nums_in,
     scram::mef::Gate* root_gate = nullptr;
 
     // Pass 1: Create primary BasicEvents and primary Gates (skip type == 0 duplicates)
-    for (int r = 0; r < nrows; ++r) {
+    for (int r = 0; r < df_rows; ++r) {
       int t = type_v[r];
       std::string tag = Rcpp::as<std::string>(tag_v[r]);
 
@@ -193,19 +208,19 @@ RcppExport SEXP calc_test2(SEXP chars_in, SEXP _ints_in, SEXP _nums_in,
         auto event = std::make_unique<scram::mef::BasicEvent>(tag);
 
         if (t == 1) {
-          auto lambda = std::make_unique<scram::mef::ConstantExpression>(fail_rate_v[r]);
+          auto lambda = std::make_unique<scram::mef::ConstantExpression>(cfr_v[r]);
           auto expr = std::make_unique<scram::mef::Exponential>(
               lambda.get(), &model->mission_time());
           event->expression(expr.get());
           model->Add(std::move(lambda));
           model->Add(std::move(expr));
         } else if (t == 2) {
-          double tau_val = (repair_time_v[r] > 0.0) ? repair_time_v[r] : 0.0;
+          double tau_val = (crt_v[r] > 0.0) ? crt_v[r] : 0.0;
           double period_val = p2_v[r];
           if (period_val <= 0.0) {
             Rcpp::stop("Latent event '%s' requires positive inspection period p2.", tag.c_str());
           }
-          auto lambda = std::make_unique<scram::mef::ConstantExpression>(fail_rate_v[r]);
+          auto lambda = std::make_unique<scram::mef::ConstantExpression>(cfr_v[r]);
           auto tau = std::make_unique<scram::mef::ConstantExpression>(tau_val);
           auto theta = std::make_unique<scram::mef::ConstantExpression>(0.0);
           auto period = std::make_unique<scram::mef::ConstantExpression>(period_val);
@@ -218,10 +233,10 @@ RcppExport SEXP calc_test2(SEXP chars_in, SEXP _ints_in, SEXP _nums_in,
           model->Add(std::move(period));
           model->Add(std::move(expr));
         } else if (t == 4) {
-          if (probability_v[r] < 0.0 || probability_v[r] > 1.0) {
+          if (pbf_v[r] < 0.0 || pbf_v[r] > 1.0) {
             Rcpp::stop("Invalid probability on event '%s'.", tag.c_str());
           }
-          auto prob = std::make_unique<scram::mef::ConstantExpression>(probability_v[r]);
+          auto prob = std::make_unique<scram::mef::ConstantExpression>(pbf_v[r]);
           event->expression(prob.get());
           model->Add(std::move(prob));
         } else {
@@ -246,7 +261,7 @@ RcppExport SEXP calc_test2(SEXP chars_in, SEXP _ints_in, SEXP _nums_in,
     }
 
     // Collect children for primary gates only
-    for (int r = 0; r < nrows; ++r) {
+    for (int r = 0; r < df_rows; ++r) {
       int pid = parent_v[r];
       if (pid <= 0) continue;
       auto pit = row_by_id.find(pid);
@@ -263,7 +278,7 @@ RcppExport SEXP calc_test2(SEXP chars_in, SEXP _ints_in, SEXP _nums_in,
     }
 
     // Pass 2: Attach Formulas to Primary Gates
-    for (int r = 0; r < nrows; ++r) {
+    for (int r = 0; r < df_rows; ++r) {
       int t = type_v[r];
       if (t < 10) continue;
 

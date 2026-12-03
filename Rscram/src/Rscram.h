@@ -9,7 +9,7 @@
 RcppExport SEXP scaffold_test(SEXP, SEXP, SEXP);
 RcppExport SEXP smoke_test(SEXP, SEXP, SEXP);
 RcppExport SEXP calc_test(SEXP, SEXP, SEXP, SEXP, SEXP);
-RcppExport SEXP calc_test2(SEXP, SEXP, SEXP, SEXP, SEXP);
+RcppExport SEXP calc_test2r(SEXP, SEXP, SEXP, SEXP, SEXP);
 //RcppExport SEXP gate_test(SEXP, SEXP, SEXP, SEXP);
 //RcppExport SEXP gate_test2(SEXP, SEXP, SEXP, SEXP);
 
