@@ -1,0 +1,25 @@
+if(exists("mission_time")) rm(mission_time)
+tree1 <- ftree.make(type="priority",reversible_cond=TRUE, name="Site power loss")
+tree1 <- addLogic(tree1, at=1, type="or", name="neither emergency", name2="generator operable")
+tree1 <- addLogic(tree1, at=2, type="and", name="Independent failure", name2="of generators")
+tree1 <- addLatent(tree1, at=3, mttf=5,mttr=12/8760,inspect=1/26, name="e-gen set fails")
+tree1 <- addLatent(tree1, at=3, mttf=5,mttr=12/8760,inspect=1/26, name="e-gen set fails")
+tree1 <- addLogic(tree1, at=2, type="inhibit", name="Common cause", name2="failure of generators")
+tree1 <- addProbability(tree1, at=6, prob=.05, name="Common cause", name2="beta factor")
+tree1 <- addLatent(tree1, at=6, mttf=5,mttr=12/8760,inspect=1/26, name="e-gen set fails")
+tree1 <- addDemand(tree1, at=1, mttf=1.0, name="External power", name2="interruption")
+ 
+#tree1 <- ftree.calc(tree1)
+
+DFname<-"tree1"
+DF<-tree1
+char_vec<-c(DF$Tag, DFname)
+## DF$MOE eliminated from cpp import
+int_vec<-c(DF$ID, DF$Type, DF$EType, DF$CParent, DF$UType)
+num_vec<-c(DF$CFR, DF$PBF, DF$CRT, DF$P1, DF$P2, DF$UP1, DF$UP2)
+
+
+cpp_args<-list(char_vec, int_vec, num_vec)
+
+outdf<-.Call( "scaffold_test", cpp_args[[1]], cpp_args[[2]], cpp_args[[3]], PACKAGE = "Rscram" )
+outdf 

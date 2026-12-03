@@ -7,6 +7,5 @@ Maintainer: Jacob T. Ormerod <jake@openreliability.org>
 Description:  SCRAM is a Command-line Risk Analysis Multi-tool.
 License: GPL (>= 3)
 LazyLoad: yes
-SystemRequirements: C++14
 Imports: Rcpp (>= 0.12.4)
 LinkingTo: Rcpp, RcppArmadillo, BH
