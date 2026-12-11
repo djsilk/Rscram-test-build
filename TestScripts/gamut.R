@@ -1,11 +1,11 @@
 library(FaultTree)
 library(Rscram)
-mission_time=87600
+mission_time=8760
 gamut<-ftree.make(type="or", name="gamut MEF Example")
 gamut<-addLogic(gamut, at="top", type="or", tag="g1", name="Gate 1")
 gamut<-addLogic(gamut, at="g1", type="and", tag="addhouse", name="Add House")
 gamut<-addHouse(gamut, at="addhouse", prob=0, name="turned off")
-gamut<-addExposed(gamut, at="addhouse", dist="exponential", mttf=1/1.0e-5, tag="e2", name="Element 2")
+gamut<-addExposed(gamut, at="addhouse", dist="exponential", mttf=2, tag="e2", name="Element 2")
 gamut<-addActive(gamut, at="g1", mttf=1, mttr=8/8760, tag="e1", name="Element 1")
 
 gamut<-addLogic(gamut, at="g1", type="or", tag="pass1", name="passthrough")
@@ -22,5 +22,5 @@ gamut<-addDemand(gamut, at="tree1", mttf=1.0, name="External power", name2="inte
 gamut<-addLogic(gamut, at="top", type="or", tag="g2", name="Gate 2")
 gamut<-addActive(gamut, at="g2", mttf=1, mttr=8/8760, tag="e3", name="Element 3")
 gamut<-addLogic(gamut, at="g2", type="inhibit", cond_first=FALSE,tag="addhouse2", name="Add House2")
-gamut<-addExposed(gamut, at="addhouse2", dist="weibull", mttf=1/1.0e-5, param=c(2,0), tag="e4", name="Element 4")
+gamut<-addExposed(gamut, at="addhouse2", dist="weibull", mttf=3, param=c(2,0), tag="e4", name="Element 4")
 gamut<-addHouse(gamut, at="addhouse2", prob=1, name="turned on")
