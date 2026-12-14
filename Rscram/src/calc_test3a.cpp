@@ -126,7 +126,9 @@ Replace your products loop in run_scram (lines 71–83) with this:
 
   Rcpp::List result;
   result["tree_name"] = tree_name;
-  result["cutsets"] = Rcpp::DataFrame::create(
+  // one could add this here
+	result["num_products"]= static_cast<int>(sorted_products.size());
+	result["cutsets"] = Rcpp::DataFrame::create(
       Rcpp::Named("order") = cs_order,
       Rcpp::Named("prob")  = cs_prob,
       Rcpp::Named("cutset") = cs_expr);
