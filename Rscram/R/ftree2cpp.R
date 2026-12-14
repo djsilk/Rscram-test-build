@@ -92,7 +92,10 @@ int_vec<-c(DF$ID, DF$Type, DF$EType, DF$CParent, DF$UType)
 num_vec<-c(DF$CFR, DF$PBF, DF$CRT, DF$P1, DF$P2, DF$UP1, DF$UP2)
 
 
-outlist<-list(char_vec, int_vec, num_vec)
+outlist<-list(
+			"chars" = char_vec, 	
+			"ints" = int_vec, 
+			"nums" = num_vec)
 outlist
 
 }
