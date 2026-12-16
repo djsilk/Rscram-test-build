@@ -5,6 +5,7 @@
 #include <unordered_map>
 #include <vector>
 #include <cmath>
+#include <algorithm>
 
 #include "bdd.h"
 #include "error.h"
@@ -57,13 +58,83 @@ Rcpp::DataFrame extract_importance(
 
 
 template <class Algorithm>
-Rcpp::List run_scram(const scram::mef::Gate& root_gate,
+static Rcpp::List run_scram(const scram::mef::Gate& root_gate,
                      scram::mef::MissionTime* mission_time_expr,
                      const scram::core::Settings& settings,
                      const std::string& tree_name) {
   scram::core::FaultTreeAnalyzer<Algorithm> fta(root_gate, settings);
   fta.Analyze();
 
+ /*
+Cleanest Fix: Sort in C++ Before Returning to R
+
+Sorting in C++ right inside run_scram() is tiny, super fast (even for tens of thousands of cut sets),
+and ensures every algorithm (bdd, zbdd, mocus) returns cut sets in the exact same
+
+ deterministic, engineer-friendly order.
+Replace your products loop in run_scram (lines 71–83) with this:
+*/
+
+  struct CutSetRow {
+    int order;
+    double prob;
+    std::string expr;
+  };
+
+  std::vector<CutSetRow> sorted_products;
+  for (const auto& product : fta.products()) {
+    std::vector<std::string> literals;
+    double p_prod = 1.0;
+
+    for (const auto& literal : product) {
+      std::string name = literal.complement ? ("!" + literal.event.id()) : literal.event.id();
+      literals.push_back(name);
+      // Optional: compute individual cut-set probability at the same time
+      double p_ev = literal.event.p();
+      p_prod *= literal.complement ? (1.0 - p_ev) : p_ev;
+    }
+
+    // Sort literals within each cut set (e.g. "e1 * e2", never "e2 * e1")
+    std::sort(literals.begin(), literals.end());
+
+    std::string line;
+    for (size_t i = 0; i < literals.size(); ++i) {
+      if (i > 0) line += " * ";
+      line += literals[i];
+    }
+
+    sorted_products.push_back({static_cast<int>(literals.size()), p_prod, line});
+  }
+
+  // Sort by Order ascending (1st order, 2nd order, ...), then alphabetically
+  std::sort(sorted_products.begin(), sorted_products.end(),
+            [](const CutSetRow& a, const CutSetRow& b) {
+              if (a.order != b.order) return a.order < b.order;
+              return a.expr < b.expr;
+            });
+
+  R_xlen_t n_cs = sorted_products.size();
+  Rcpp::IntegerVector cs_order(n_cs);
+  Rcpp::NumericVector cs_prob(n_cs);
+  Rcpp::CharacterVector cs_expr(n_cs);
+
+  for (R_xlen_t i = 0; i < n_cs; ++i) {
+    cs_order[i] = sorted_products[i].order;
+    cs_prob[i]  = sorted_products[i].prob;
+    cs_expr[i]  = sorted_products[i].expr;
+  }
+
+  Rcpp::List result;
+  result["tree_name"] = tree_name;
+  // one could add this here
+	result["num_products"]= static_cast<int>(sorted_products.size());
+	result["cutsets"] = Rcpp::DataFrame::create(
+      Rcpp::Named("order") = cs_order,
+      Rcpp::Named("prob")  = cs_prob,
+      Rcpp::Named("cutset") = cs_expr);
+ 
+  
+/*
   std::vector<std::string> products;
   for (const auto& product : fta.products()) {
     std::string line;
@@ -80,7 +151,7 @@ Rcpp::List run_scram(const scram::mef::Gate& root_gate,
   Rcpp::List result;
   result["tree_name"] = tree_name;
   result["products"]  = products;
-
+*/
   if (settings.probability_analysis() || settings.importance_analysis()) {
     double p_total = NA_REAL;
     switch (settings.approximation()) {
@@ -121,9 +192,10 @@ Rcpp::List run_scram(const scram::mef::Gate& root_gate,
 }
 
 
-RcppExport SEXP calc_test3(SEXP chars_in, SEXP _ints_in, SEXP _nums_in,
-                           SEXP _set_key, SEXP _set_val) {
-  BEGIN_RCPP
+RcppExport SEXP calc_test3a(SEXP chars_in, SEXP _ints_in, SEXP _nums_in,
+                           SEXP _set_key, SEXP _set_val) {						   
+  try {
+    // ... entire body of calc_test3 ...
 
   // 1. Unpack ftree2cpp flat packed vectors (exact same layout as calc_test / smoke_test)
 
@@ -230,4 +302,273 @@ Rcpp::NumericVector up2_v(nums_in.begin()+6*df_rows, std::next(nums_in.begin()+6
       settings.mission_time(p2_v[0]);
     }
 
+    // 2. Build MEF Model and FaultTree
+    auto model = std::make_unique<scram::mef::Model>(tree_name);
+    model->mission_time().value(settings.mission_time());
+
+    auto ft_owner = std::make_unique<scram::mef::FaultTree>(tree_name);
+    scram::mef::FaultTree* ft = ft_owner.get();
+    model->Add(std::move(ft_owner));
+
+
+    std::unordered_map<std::string, scram::mef::BasicEvent*> events_by_tag;
+    std::unordered_map<std::string, scram::mef::HouseEvent*> houses_by_tag;
+    std::unordered_map<std::string, scram::mef::Gate*> gates_by_tag;
+    std::unordered_map<std::string, std::vector<std::string>> children_by_gate_tag;
+    scram::mef::Gate* root_gate = nullptr;
+
+// previously declared, but not used now
+//std::unordered_map<std::string, int> gate_type_by_tag;
+//std::unordered_map<std::string, int> gate_min_by_tag;
+//std::unordered_map<int, std::string> tag_by_id;
+
+    // Pass 1: Create primary BasicEvents, HouseEvents, and Gates (skip type == 0 duplicates)
+    for (int r = 0; r < df_rows; ++r) {
+      int t = type_v[r];
+      std::string tag = Rcpp::as<std::string>(tag_v[r]);
+
+      if (t == 0) {
+        continue;
+
+      } else if (t == 9) {
+        // House Event (true / false)
+        if (houses_by_tag.count(tag)) continue;
+        auto house = std::make_unique<scram::mef::HouseEvent>(tag);
+        house->state(pbf_v[r] > 0.5);
+        houses_by_tag[tag] = house.get();
+        model->Add(std::move(house));
+
+      } else if (t < 10) {
+        // Basic Events: 1=Active, 2=Latent, 3=Demand, 4=Probability, 5=Exposed
+        if (events_by_tag.count(tag)) continue;
+        auto event = std::make_unique<scram::mef::BasicEvent>(tag);
+
+        if (t == 1) {
+          // Active (Repairable): GLM(gamma = 0.0, lambda = cfr_v, mu = 1/crt_v, time)
+          if (crt_v[r] <= 0.0) {
+            Rcpp::stop("Active event '%s' requires positive repair time crt.", tag.c_str());
+          }
+          auto gamma  = std::make_unique<scram::mef::ConstantExpression>(0.0);
+          auto lambda = std::make_unique<scram::mef::ConstantExpression>(cfr_v[r]);
+          auto mu     = std::make_unique<scram::mef::ConstantExpression>(1.0 / crt_v[r]);
+          auto expr   = std::make_unique<scram::mef::Glm>(
+              gamma.get(), lambda.get(), mu.get(), &model->mission_time());
+          event->expression(expr.get());
+          model->Add(std::move(gamma));
+          model->Add(std::move(lambda));
+          model->Add(std::move(mu));
+          model->Add(std::move(expr));
+
+        } else if (t == 2) {
+          // Latent (Periodic Test): p2_v = test interval (tau), theta = 0.0, crt_v = repair time
+          double interval_val = p2_v[r];
+          if (interval_val <= 0.0) {
+            Rcpp::stop("Latent event '%s' requires positive test interval p2.", tag.c_str());
+          }
+          auto lambda = std::make_unique<scram::mef::ConstantExpression>(cfr_v[r]);
+          auto tau    = std::make_unique<scram::mef::ConstantExpression>(interval_val);
+          auto theta  = std::make_unique<scram::mef::ConstantExpression>(0.0);
+
+          if (crt_v[r] > 0.0) {
+
+            auto mu   = std::make_unique<scram::mef::ConstantExpression>(1.0 / crt_v[r]);
+            auto expr = std::make_unique<scram::mef::PeriodicTest>(
+                lambda.get(), mu.get(), tau.get(), theta.get(), &model->mission_time());
+            event->expression(expr.get());
+            model->Add(std::move(mu));
+            model->Add(std::move(expr));
+          } else {
+            auto expr = std::make_unique<scram::mef::PeriodicTest>(
+                lambda.get(), tau.get(), theta.get(), &model->mission_time());
+            event->expression(expr.get());
+            model->Add(std::move(expr));
+          }
+
+
+          model->Add(std::move(lambda));
+          model->Add(std::move(tau));
+          model->Add(std::move(theta));
+
+
+
+
+        } else if (t == 3) {
+          // Pure Demand (probability = 1.0)
+          auto prob = std::make_unique<scram::mef::ConstantExpression>(1.0);
+          event->expression(prob.get());
+          model->Add(std::move(prob));
+
+        } else if (t == 4) {
+          // Fixed Probability
+          if (pbf_v[r] < 0.0 || pbf_v[r] > 1.0) {
+            Rcpp::stop("Invalid probability on event '%s'.", tag.c_str());
+          }
+          auto prob = std::make_unique<scram::mef::ConstantExpression>(pbf_v[r]);
+          event->expression(prob.get());
+          model->Add(std::move(prob));
+
+        } else if (t == 5) {
+          // Exposed: etype 1 = Exponential, etype 2 = Weibull
+          if (etype_v[r] == 1) {
+            auto lambda = std::make_unique<scram::mef::ConstantExpression>(cfr_v[r]);
+            auto expr   = std::make_unique<scram::mef::Exponential>(
+                lambda.get(), &model->mission_time());
+            event->expression(expr.get());
+            model->Add(std::move(lambda));
+            model->Add(std::move(expr));
+          } else if (etype_v[r] == 2) {
+            double beta  = p1_v[r];
+            double shift = p2_v[r];
+            double scale = ((1.0 / cfr_v[r]) - shift) / std::tgamma(1.0 + 1.0 / beta);
+            auto alpha_e = std::make_unique<scram::mef::ConstantExpression>(scale);
+            auto beta_e  = std::make_unique<scram::mef::ConstantExpression>(beta);
+            auto t0_e    = std::make_unique<scram::mef::ConstantExpression>(shift);
+            auto expr    = std::make_unique<scram::mef::Weibull>(
+                alpha_e.get(), beta_e.get(), t0_e.get(), &model->mission_time());
+            event->expression(expr.get());
+            model->Add(std::move(alpha_e));
+            model->Add(std::move(beta_e));
+            model->Add(std::move(t0_e));
+            model->Add(std::move(expr));
+          } else {
+            Rcpp::stop("Unsupported exposed etype %d on '%s'.", etype_v[r], tag.c_str());
+          }
+        } else {
+          Rcpp::stop("Unsupported basic event type %d on '%s'.", t, tag.c_str());
+        }
+
+        events_by_tag[tag] = event.get();
+        model->Add(std::move(event));
+
+      } else {
+        // Primary Gates
+        if (gates_by_tag.count(tag)) continue;
+        auto gate = std::make_unique<scram::mef::Gate>(tag);
+		scram::mef::Gate* gate_ptr = gate.get();
+        if (parent_v[r] < 0) {
+          root_gate = gate_ptr;
+        }
+        gates_by_tag[tag] = gate_ptr;
+		 model->Add(std::move(gate));
+		 ft->Add(gate_ptr);
+      }
+    }
+
+    if (!root_gate) {
+      Rcpp::stop("No top gate found (expected a gate row with parent < 0).");
+    }
+
+std::unordered_map<int, int> row_by_id;
+for (int i = 0; i < id_v.size(); ++i) {
+  row_by_id[id_v[i]] = i;
 }
+
+    // Pass 1a: Collect children for primary gates only
+    for (int r = 0; r < df_rows; ++r) {
+      int pid = parent_v[r];
+      if (pid <= 0) continue;
+      auto pit = row_by_id.find(pid);
+      if (pit == row_by_id.end()) {
+        Rcpp::stop("Parent id %d not found.", pid);
+      }
+      int prow = pit->second;
+      if (type_v[prow] == 0) {
+        continue;
+      }
+      std::string parent_tag = Rcpp::as<std::string>(tag_v[prow]);
+      std::string child_tag  = Rcpp::as<std::string>(tag_v[r]);
+      children_by_gate_tag[parent_tag].push_back(child_tag);
+    }
+
+
+
+    // Pass 2: Attach Formulas to Primary Gates
+    for (int r = 0; r < df_rows; ++r) {
+      int t = type_v[r];
+      if (t < 10) continue;
+
+      std::string tag = Rcpp::as<std::string>(tag_v[r]);
+      scram::mef::Gate* gate = gates_by_tag[tag];
+      const auto& children   = children_by_gate_tag[tag];
+
+      if (children.empty()) {
+        Rcpp::stop("Gate '%s' has no children.", tag.c_str());
+      }
+
+      scram::mef::Operator op;
+      if (children.size() == 1) {
+        op = scram::mef::kNull;
+      } else if (t == 10) {
+        op = scram::mef::kOr;
+      } else if (t == 11 || t == 12 || t == 14 || t == 15) {
+        op = scram::mef::kAnd;
+      } else if (t == 16) {
+//        op = scram::mef::kAtleast;
+		op = scram::mef::kVote;  
+      } else {
+        Rcpp::stop("Unsupported gate type %d on '%s'.", t, tag.c_str());
+      }
+
+      if (op == scram::mef::kVote) {
+        int k_votes = static_cast<int>(p1_v[r]);
+        int n_children = static_cast<int>(children.size());
+        if (k_votes <= 1) {
+          op = scram::mef::kOr;
+        } else if (k_votes >= n_children) {
+          op = scram::mef::kAnd;
+        }
+      }
+	  	  
+      auto formula = std::make_unique<scram::mef::Formula>(op);	  
+//     if (op == scram::mef::kAtleast) {
+      if (op == scram::mef::kVote) {		  
+        //formula->min_number(static_cast<int>(p1_v[r]));
+        formula->vote_number(static_cast<int>(p1_v[r]));
+      }
+
+      for (const std::string& ctag : children) {
+
+        if (events_by_tag.count(ctag)) {
+          formula->AddArgument(events_by_tag[ctag]);
+        } else if (houses_by_tag.count(ctag)) {
+          formula->AddArgument(houses_by_tag[ctag]);
+        } else if (gates_by_tag.count(ctag)) {
+
+
+          formula->AddArgument(gates_by_tag[ctag]);
+        } else {
+          Rcpp::stop("Child tag '%s' not found in events, houses, or gates.", ctag.c_str());
+
+        }
+
+
+      }
+      gate->formula(std::move(formula));
+    }
+
+    // 3. Collect Top Event and Run Analysis
+    ft->CollectTopEvents();
+	
+  switch (settings.algorithm()) {
+    case scram::core::Algorithm::kBdd:
+      return run_scram<scram::core::Bdd>(*root_gate, &model->mission_time(), settings, tree_name);
+    case scram::core::Algorithm::kZbdd:
+      return run_scram<scram::core::Zbdd>(*root_gate, &model->mission_time(), settings, tree_name);
+    case scram::core::Algorithm::kMocus:
+      return run_scram<scram::core::Mocus>(*root_gate, &model->mission_time(), settings, tree_name);
+    default:
+      Rcpp::stop("Unsupported SCRAM algorithm.");
+		}
+		
+    } catch (std::exception& __ex__) {  // <-- 2. Put this right before the closing brace
+    forward_exception_to_r(__ex__);
+  } catch (...) {
+    ::Rf_error("c++ exception (unknown reason)");
+  }
+  return R_NilValue;
+  
+
+} //<-- Closes RcppExport SEXP calc_test3(...)
+  
+  
+

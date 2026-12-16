@@ -1,3 +1,5 @@
+
+
 #include <Rcpp.h>
 
 #include <memory>
@@ -126,32 +128,14 @@ Replace your products loop in run_scram (lines 71–83) with this:
 
   Rcpp::List result;
   result["tree_name"] = tree_name;
-  // one could add this here
-	result["num_products"]= static_cast<int>(sorted_products.size());
-	result["cutsets"] = Rcpp::DataFrame::create(
+ // one could add this here
+// result["num_products"]= static_cast<int>(products.size());
+  result["cutsets"] = Rcpp::DataFrame::create(
       Rcpp::Named("order") = cs_order,
       Rcpp::Named("prob")  = cs_prob,
       Rcpp::Named("cutset") = cs_expr);
- 
-  
-/*
-  std::vector<std::string> products;
-  for (const auto& product : fta.products()) {
-    std::string line;
-    bool first = true;
-    for (const auto& literal : product) {
-      if (!first) line += " * ";
-      if (literal.complement) line += "!";
-      line += literal.event.id();
-      first = false;
-    }
-    products.push_back(line);
-  }
 
-  Rcpp::List result;
-  result["tree_name"] = tree_name;
-  result["products"]  = products;
-*/
+
   if (settings.probability_analysis() || settings.importance_analysis()) {
     double p_total = NA_REAL;
     switch (settings.approximation()) {
@@ -192,14 +176,10 @@ Replace your products loop in run_scram (lines 71–83) with this:
 }
 
 
-RcppExport SEXP calc_test3a(SEXP chars_in, SEXP _ints_in, SEXP _nums_in,
-                           SEXP _set_key, SEXP _set_val) {						   
+RcppExport SEXP calc_test4(SEXP chars_in, SEXP _ints_in, SEXP _nums_in,
+                           SEXP _set_key, SEXP _set_val) {
   try {
-    // ... entire body of calc_test3 ...
 
-  // 1. Unpack ftree2cpp flat packed vectors (exact same layout as calc_test / smoke_test)
-
-//Rcpp::StringVector tag_v=chars_in;
 Rcpp::StringVector tag_v;
 tag_v = Rcpp::clone(Rcpp::StringVector(chars_in));
 int df_rows = tag_v.size()-1;
@@ -390,8 +370,6 @@ Rcpp::NumericVector up2_v(nums_in.begin()+6*df_rows, std::next(nums_in.begin()+6
           model->Add(std::move(theta));
 
 
-
-
         } else if (t == 3) {
           // Pure Demand (probability = 1.0)
           auto prob = std::make_unique<scram::mef::ConstantExpression>(1.0);
@@ -444,13 +422,14 @@ Rcpp::NumericVector up2_v(nums_in.begin()+6*df_rows, std::next(nums_in.begin()+6
         // Primary Gates
         if (gates_by_tag.count(tag)) continue;
         auto gate = std::make_unique<scram::mef::Gate>(tag);
-		scram::mef::Gate* gate_ptr = gate.get();
+			scram::mef::Gate* gate_ptr = gate.get();
+
         if (parent_v[r] < 0) {
           root_gate = gate_ptr;
         }
         gates_by_tag[tag] = gate_ptr;
-		 model->Add(std::move(gate));
-		 ft->Add(gate_ptr);
+			model->Add(std::move(gate));
+			ft->Add(gate_ptr);
       }
     }
 
@@ -481,7 +460,6 @@ for (int i = 0; i < id_v.size(); ++i) {
     }
 
 
-
     // Pass 2: Attach Formulas to Primary Gates
     for (int r = 0; r < df_rows; ++r) {
       int t = type_v[r];
@@ -504,7 +482,8 @@ for (int i = 0; i < id_v.size(); ++i) {
         op = scram::mef::kAnd;
       } else if (t == 16) {
 //        op = scram::mef::kAtleast;
-		op = scram::mef::kVote;  
+			op = scram::mef::kVote;  
+
       } else {
         Rcpp::stop("Unsupported gate type %d on '%s'.", t, tag.c_str());
       }
@@ -518,15 +497,15 @@ for (int i = 0; i < id_v.size(); ++i) {
           op = scram::mef::kAnd;
         }
       }
-	  	  
-      auto formula = std::make_unique<scram::mef::Formula>(op);	  
+
+      auto formula = std::make_unique<scram::mef::Formula>(op);
 //     if (op == scram::mef::kAtleast) {
-      if (op == scram::mef::kVote) {		  
+      if (op == scram::mef::kVote) {
         //formula->min_number(static_cast<int>(p1_v[r]));
         formula->vote_number(static_cast<int>(p1_v[r]));
       }
 
-      for (const std::string& ctag : children) {
+     for (const std::string& ctag : children) {
 
         if (events_by_tag.count(ctag)) {
           formula->AddArgument(events_by_tag[ctag]);
@@ -546,20 +525,133 @@ for (int i = 0; i < id_v.size(); ++i) {
       gate->formula(std::move(formula));
     }
 
+
+    // 2b. Bottom-up gate probability calculation to fill pbf_v
+    std::unordered_map<std::string, double> prob_by_tag;
+    std::unordered_map<std::string, int> primary_row_by_tag;
+
+    for (int r = 0; r < df_rows; ++r) {
+      int t = type_v[r];
+      if (t == 0) continue;
+      std::string tag = Rcpp::as<std::string>(tag_v[r]);
+      if (!primary_row_by_tag.count(tag)) {
+        primary_row_by_tag[tag] = r;
+      }
+      if (t == 9) {
+        double p = houses_by_tag[tag]->state() ? 1.0 : 0.0;
+        prob_by_tag[tag] = p;
+        pbf_v[r] = p;
+      } else if (t < 10) {
+        double p = events_by_tag[tag]->p();
+        prob_by_tag[tag] = p;
+        pbf_v[r] = p;
+      }
+    }
+
+    // Recursive bottom-up gate evaluator
+    std::function<double(const std::string&)> eval_gate_prob =
+        [&](const std::string& tag) -> double {
+      auto it = prob_by_tag.find(tag);
+      if (it != prob_by_tag.end()) {
+        return it->second;
+      }
+
+      int r = primary_row_by_tag.at(tag);
+      int t = type_v[r];
+      const auto& children = children_by_gate_tag[tag];
+
+      std::vector<double> cprobs;
+      cprobs.reserve(children.size());
+      for (const std::string& ctag : children) {
+        if (prob_by_tag.count(ctag)) {
+          cprobs.push_back(prob_by_tag[ctag]);
+        } else {
+          cprobs.push_back(eval_gate_prob(ctag));
+        }
+      }
+
+      double p_gate = 0.0;
+      if (cprobs.size() == 1) {
+        p_gate = cprobs[0];
+      } else if (t == 10) {
+        // OR gate: 1 - prod(1 - p_i)
+        double q_prod = 1.0;
+        for (double p : cprobs) q_prod *= (1.0 - p);
+        p_gate = 1.0 - q_prod;
+      } else if (t == 11 || t == 12 || t == 14 || t == 15) {
+        // AND / INHIBIT / ALARM / PRIORITY: prod(p_i)
+        double p_prod = 1.0;
+        for (double p : cprobs) p_prod *= p;
+        p_gate = p_prod;
+      } else if (t == 16) {
+        // VOTE (k-of-n): exact DP for P(X >= k)
+        int k_votes = static_cast<int>(p1_v[r]);
+        int n_children = static_cast<int>(cprobs.size());
+        if (k_votes <= 0) {
+          p_gate = 1.0;
+        } else if (k_votes > n_children) {
+          p_gate = 0.0;
+        } else {
+          std::vector<double> dp(n_children + 1, 0.0);
+          dp[0] = 1.0;
+          for (int i = 0; i < n_children; ++i) {
+            double pi = cprobs[i];
+            for (int j = i + 1; j >= 1; --j) {
+              dp[j] = dp[j] * (1.0 - pi) + dp[j - 1] * pi;
+            }
+            dp[0] *= (1.0 - pi);
+          }
+          for (int j = k_votes; j <= n_children; ++j) {
+            p_gate += dp[j];
+          }
+        }
+      }
+
+      prob_by_tag[tag] = p_gate;
+      pbf_v[r] = p_gate;
+      return p_gate;
+    };
+
+    // Evaluate all primary gates bottom-up and fill duplicate (type == 0) rows
+    for (int r = 0; r < df_rows; ++r) {
+      int t = type_v[r];
+      std::string tag = Rcpp::as<std::string>(tag_v[r]);
+      if (t >= 10) {
+        eval_gate_prob(tag);
+      }
+    }
+    for (int r = 0; r < df_rows; ++r) {
+      if (type_v[r] == 0) {
+        std::string tag = Rcpp::as<std::string>(tag_v[r]);
+        auto it = prob_by_tag.find(tag);
+        if (it != prob_by_tag.end()) {
+          pbf_v[r] = it->second;
+        }
+      }
+    }
+
+
     // 3. Collect Top Event and Run Analysis
     ft->CollectTopEvents();
-	
-  switch (settings.algorithm()) {
-    case scram::core::Algorithm::kBdd:
-      return run_scram<scram::core::Bdd>(*root_gate, &model->mission_time(), settings, tree_name);
-    case scram::core::Algorithm::kZbdd:
-      return run_scram<scram::core::Zbdd>(*root_gate, &model->mission_time(), settings, tree_name);
-    case scram::core::Algorithm::kMocus:
-      return run_scram<scram::core::Mocus>(*root_gate, &model->mission_time(), settings, tree_name);
-    default:
-      Rcpp::stop("Unsupported SCRAM algorithm.");
-		}
-		
+
+    Rcpp::List out;
+    switch (settings.algorithm()) {
+      case scram::core::Algorithm::kBdd:
+        out = run_scram<scram::core::Bdd>(*root_gate, &model->mission_time(), settings, tree_name);
+        break;
+      case scram::core::Algorithm::kZbdd:
+        out = run_scram<scram::core::Zbdd>(*root_gate, &model->mission_time(), settings, tree_name);
+        break;
+      case scram::core::Algorithm::kMocus:
+        out = run_scram<scram::core::Mocus>(*root_gate, &model->mission_time(), settings, tree_name);
+        break;
+      default:
+        Rcpp::stop("Unsupported SCRAM algorithm.");
+    }
+
+    out["pbf"] = pbf_v;
+    return out;
+
     } catch (std::exception& __ex__) {  // <-- 2. Put this right before the closing brace
     forward_exception_to_r(__ex__);
   } catch (...) {
@@ -569,6 +661,3 @@ for (int i = 0; i < id_v.size(); ++i) {
   
 
 } //<-- Closes RcppExport SEXP calc_test3(...)
-  
-  
-
