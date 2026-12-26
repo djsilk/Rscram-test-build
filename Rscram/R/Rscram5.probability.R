@@ -25,7 +25,7 @@ Rscram5.probability <- function(DF,
 	}
 
  packed <- ftree2cpp(DF, deparse(substitute(DF)))
-  res <- .Call("calc_test5",
+  res <- .Call("calc_test5a",
                packed$chars, packed$ints, packed$nums,
                as.integer(keys), as.numeric(vals),
                PACKAGE = "Rscram")

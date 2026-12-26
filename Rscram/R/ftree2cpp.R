@@ -5,7 +5,10 @@ ftree2cpp<-function(DF, DFname="") {
   if(!FaultTree::test.ftree(DF)) stop("first argument must be a fault tree")
  ## test that no undefined-event is passed through to SCRAM
 	if(any(DF$Type==6)) stop("undefined events should not be sent to SCRAM")
-  
+	
+## Assure that the input DF is sorted by $ID
+	DF <- DF[order(DF$ID), ]
+ 
 ## test that there are no empty gates, all tree leaves must be basic component events
 ## Identify gates and events by ID
 	gids<-DF$ID[which(DF$Type>9)]

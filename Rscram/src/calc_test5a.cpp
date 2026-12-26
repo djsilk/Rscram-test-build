@@ -201,7 +201,8 @@ if (settings.uncertainty_analysis()) {
   Rcpp::NumericVector quantiles_out(q_vec.begin(), q_vec.end());						
 						
   const auto& dist = ua.distribution();						
-  R_xlen_t n_bins = dist.size() - 1 : 0;						
+//  R_xlen_t n_bins = dist.size() - 1 : 0;
+	R_xlen_t n_bins = dist.size() > 0 ? dist.size() - 1 : 0;	
   Rcpp::NumericVector bin_lower(n_bins), bin_upper(n_bins), bin_density(n_bins);						
   for (R_xlen_t b = 0; b < n_bins; ++b) {						
     bin_lower[b]   = dist[b].first;	
@@ -542,107 +543,7 @@ auto make_deviate = [&](int utp, double up1, double up2, const std::string& tag)
         events_by_tag[tag] = event.get();
         model->Add(std::move(event));
 		
-/*						
-      } else if (t < 10) {						
-        // Basic Events: 1=Active, 2=Latent, 3=Demand, 4=Probability, 5=Exposed						
-        if (events_by_tag.count(tag)) continue;						
-        auto event = std::make_unique<scram::mef::BasicEvent>(tag);						
 						
-        if (t == 1) {						
-          // Active (Repairable): GLM(gamma = 0.0, lambda = cfr_v, mu = 1/crt_v, time)						
-          if (crt_v[r] <= 0.0) {						
-            Rcpp::stop("Active event '%s' requires positive repair time crt.", tag.c_str());						
-          }						
-          auto gamma  = std::make_unique<scram::mef::ConstantExpression>(0.0);						
-          auto lambda = std::make_unique<scram::mef::ConstantExpression>(cfr_v[r]);						
-          auto mu     = std::make_unique<scram::mef::ConstantExpression>(1.0 / crt_v[r]);						
-          auto expr   = std::make_unique<scram::mef::Glm>(						
-              gamma.get(), lambda.get(), mu.get(), &model->mission_time());						
-          event->expression(expr.get());						
-          model->Add(std::move(gamma));						
-          model->Add(std::move(lambda));						
-          model->Add(std::move(mu));						
-          model->Add(std::move(expr));						
-						
-        } else if (t == 2) {						
-          // Latent (Periodic Test): p2_v = test interval (tau), theta = 0.0, crt_v = repair time						
-          double interval_val = p2_v[r];						
-          if (interval_val <= 0.0) {						
-            Rcpp::stop("Latent event '%s' requires positive test interval p2.", tag.c_str());						
-          }						
-          auto lambda = std::make_unique<scram::mef::ConstantExpression>(cfr_v[r]);						
-          auto tau    = std::make_unique<scram::mef::ConstantExpression>(interval_val);						
-          auto theta  = std::make_unique<scram::mef::ConstantExpression>(0.0);						
-						
-          if (crt_v[r] > 0.0) {						
-						
-            auto mu   = std::make_unique<scram::mef::ConstantExpression>(1.0 / crt_v[r]);						
-            auto expr = std::make_unique<scram::mef::PeriodicTest>(						
-                lambda.get(), mu.get(), tau.get(), theta.get(), &model->mission_time());						
-            event->expression(expr.get());						
-            model->Add(std::move(mu));						
-            model->Add(std::move(expr));						
-          } else {						
-            auto expr = std::make_unique<scram::mef::PeriodicTest>(						
-                lambda.get(), tau.get(), theta.get(), &model->mission_time());						
-            event->expression(expr.get());						
-            model->Add(std::move(expr));						
-          }						
-						
-						
-          model->Add(std::move(lambda));						
-          model->Add(std::move(tau));						
-          model->Add(std::move(theta));						
-						
-						
-        } else if (t == 3) {						
-          // Pure Demand (probability = 1.0)						
-          auto prob = std::make_unique<scram::mef::ConstantExpression>(1.0);						
-          event->expression(prob.get());						
-          model->Add(std::move(prob));						
-						
-        } else if (t == 4) {						
-          // Fixed Probability						
-          if (pbf_v[r] < 0.0 || pbf_v[r] > 1.0) {						
-            Rcpp::stop("Invalid probability on event '%s'.", tag.c_str());						
-          }						
-          auto prob = std::make_unique<scram::mef::ConstantExpression>(pbf_v[r]);						
-          event->expression(prob.get());						
-          model->Add(std::move(prob));						
-						
-        } else if (t == 5) {						
-          // Exposed: etype 1 = Exponential, etype 2 = Weibull						
-          if (etype_v[r] == 1) {						
-            auto lambda = std::make_unique<scram::mef::ConstantExpression>(cfr_v[r]);						
-            auto expr   = std::make_unique<scram::mef::Exponential>(						
-                lambda.get(), &model->mission_time());						
-            event->expression(expr.get());						
-            model->Add(std::move(lambda));						
-            model->Add(std::move(expr));						
-          } else if (etype_v[r] == 2) {						
-            double beta  = p1_v[r];						
-            double shift = p2_v[r];						
-            double scale = ((1.0 / cfr_v[r]) - shift) / std::tgamma(1.0 + 1.0 / beta);						
-            auto alpha_e = std::make_unique<scram::mef::ConstantExpression>(scale);						
-            auto beta_e  = std::make_unique<scram::mef::ConstantExpression>(beta);						
-            auto t0_e    = std::make_unique<scram::mef::ConstantExpression>(shift);						
-            auto expr    = std::make_unique<scram::mef::Weibull>(						
-                alpha_e.get(), beta_e.get(), t0_e.get(), &model->mission_time());						
-            event->expression(expr.get());						
-            model->Add(std::move(alpha_e));						
-            model->Add(std::move(beta_e));						
-            model->Add(std::move(t0_e));						
-            model->Add(std::move(expr));						
-          } else {						
-            Rcpp::stop("Unsupported exposed etype %d on '%s'.", etype_v[r], tag.c_str());						
-          }						
-        } else {						
-          Rcpp::stop("Unsupported basic event type %d on '%s'.", t, tag.c_str());						
-        }						
-						
-        events_by_tag[tag] = event.get();						
-        model->Add(std::move(event));						
-*/						
       } else {						
         // Primary Gates						
         if (gates_by_tag.count(tag)) continue;						
@@ -790,114 +691,6 @@ for (int i = 0; i < id_v.size(); ++i) {
 						
 						
 						
-/*						
-    // 2b. Bottom-up gate probability calculation to fill pbf_v						
-    std::unordered_map<std::string, double> prob_by_tag;						
-    std::unordered_map<std::string, int> primary_row_by_tag;						
-						
-    for (int r = 0; r < df_rows; ++r) {						
-      int t = type_v[r];						
-      if (t == 0) continue;						
-      std::string tag = Rcpp::as<std::string>(tag_v[r]);						
-      if (!primary_row_by_tag.count(tag)) {						
-        primary_row_by_tag[tag] = r;						
-      }						
-      if (t == 9) {						
-        double p = houses_by_tag[tag]->state() ? 1.0 : 0.0;						
-        prob_by_tag[tag] = p;						
-        pbf_v[r] = p;						
-      } else if (t < 10) {						
-        double p = events_by_tag[tag]->p();						
-        prob_by_tag[tag] = p;						
-        pbf_v[r] = p;						
-      }						
-    }						
-						
-    // Recursive bottom-up gate evaluator						
-    std::function<double(const std::string&)> eval_gate_prob =						
-        [&](const std::string& tag) -> double {						
-      auto it = prob_by_tag.find(tag);						
-      if (it != prob_by_tag.end()) {						
-        return it->second;						
-      }						
-						
-      int r = primary_row_by_tag.at(tag);						
-      int t = type_v[r];						
-      const auto& children = children_by_gate_tag[tag];						
-						
-      std::vector<double> cprobs;						
-      cprobs.reserve(children.size());						
-      for (const std::string& ctag : children) {						
-        if (prob_by_tag.count(ctag)) {						
-          cprobs.push_back(prob_by_tag[ctag]);						
-        } else {						
-          cprobs.push_back(eval_gate_prob(ctag));						
-        }						
-      }						
-						
-      double p_gate = 0.0;						
-      if (cprobs.size() == 1) {						
-        p_gate = cprobs[0];						
-      } else if (t == 10) {						
-        // OR gate: 1 - prod(1 - p_i)						
-        double q_prod = 1.0;						
-        for (double p : cprobs) q_prod *= (1.0 - p);						
-        p_gate = 1.0 - q_prod;						
-      } else if (t == 11 || t == 12 || t == 14 || t == 15) {						
-        // AND / INHIBIT / ALARM / PRIORITY: prod(p_i)						
-        double p_prod = 1.0;						
-        for (double p : cprobs) p_prod *= p;						
-        p_gate = p_prod;						
-      } else if (t == 16) {						
-        // VOTE (k-of-n): exact DP for P(X >= k)						
-        int k_votes = static_cast<int>(p1_v[r]);						
-        int n_children = static_cast<int>(cprobs.size());						
-        if (k_votes <= 0) {						
-          p_gate = 1.0;						
-        } else if (k_votes > n_children) {						
-          p_gate = 0.0;						
-        } else {						
-          std::vector<double> dp(n_children + 1, 0.0);						
-          dp[0] = 1.0;						
-          for (int i = 0; i < n_children; ++i) {						
-            double pi = cprobs[i];						
-            for (int j = i + 1; j >= 1; --j) {						
-              dp[j] = dp[j] * (1.0 - pi) + dp[j - 1] * pi;						
-            }						
-            dp[0] *= (1.0 - pi);						
-          }						
-          for (int j = k_votes; j <= n_children; ++j) {						
-            p_gate += dp[j];						
-          }						
-        }						
-      }						
-						
-      prob_by_tag[tag] = p_gate;						
-      pbf_v[r] = p_gate;						
-      return p_gate;						
-    };						
-						
-    // Evaluate all primary gates bottom-up and fill duplicate (type == 0) rows						
-    for (int r = 0; r < df_rows; ++r) {						
-      int t = type_v[r];						
-      std::string tag = Rcpp::as<std::string>(tag_v[r]);						
-      if (t >= 10) {						
-        eval_gate_prob(tag);						
-      }						
-    }						
-    for (int r = 0; r < df_rows; ++r) {						
-      if (type_v[r] == 0) {						
-        std::string tag = Rcpp::as<std::string>(tag_v[r]);						
-        auto it = prob_by_tag.find(tag);						
-        if (it != prob_by_tag.end()) {						
-          pbf_v[r] = it->second;						
-        }						
-      }						
-    }						
-*/						
-						
-						
-						
     Rcpp::List out;						
     switch (settings.algorithm()) {						
       case scram::core::Algorithm::kBdd:						
@@ -913,7 +706,9 @@ for (int i = 0; i < id_v.size(); ++i) {
         Rcpp::stop("Unsupported SCRAM algorithm.");						
     }						
 						
-    out["pbf"] = pbf_v;						
+    out["pbf"] = pbf_v;	
+	out["tag"] = tag_v;  // Added for debugging		
+	out["id"] = id_v;  // Added for debugging
     return out;						
 						
     } catch (std::exception& __ex__) {  // <-- 2. Put this right before the closing brace						
