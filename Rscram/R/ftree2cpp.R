@@ -5,7 +5,10 @@ ftree2cpp<-function(DF, DFname="") {
   if(!FaultTree::test.ftree(DF)) stop("first argument must be a fault tree")
  ## test that no undefined-event is passed through to SCRAM
 	if(any(DF$Type==6)) stop("undefined events should not be sent to SCRAM")
-  
+	
+## Assure that the input DF is sorted by $ID
+	DF <- DF[order(DF$ID), ]
+ 
 ## test that there are no empty gates, all tree leaves must be basic component events
 ## Identify gates and events by ID
 	gids<-DF$ID[which(DF$Type>9)]
@@ -20,14 +23,15 @@ ftree2cpp<-function(DF, DFname="") {
 	if(any(DF$Type==14) ) {
 	warning("PRIORITY gates are implemented as AND gates in SCRAM calls")
 	}
-	if(any(DF$Type==3)) {
-	warning("Pure Demand event as GLM with probability~=1.0 in SCRAM calls")
-## how do we do this in SCRAM 1/mttf is demand (CFR), mttr must be much larger than 1/CFR, so prob= mttr/(mttr+mttf)~=1.0
-## perhaps mttr (CRT)should be set to mission time MT (second value entry 1/MT)
-	}
+## This should have no effect on results	
+	#if(any(DF$Type==3)) {
+	#warning("Pure Demand event as GLM with probability~=1.0 in SCRAM calls"
+	#)
+## SCRAM facililtates an added value for probability in a GLM
+
 ##  issue warning if default tags must be issued.
 	if(any(DF$Tag[which(DF$Type<9)]=="")) {
-	warning("Not all basic-events have tags, defaults applied")
+	stop("Not all basic-events have tags, these should have been assigned on ftree construction")
 	}
 
 ## Validate mission_time setting for application of Active or Latent events
@@ -51,12 +55,12 @@ ftree2cpp<-function(DF, DFname="") {
         DFname<-hold_name
     }
   }
-
 ## must assure that all tags are filled with unique strings
 ## MOE/MOB elements and gates must use source tags 
 if(any(DF$Tag=="")) {
 	blank_tags<-which(DF$Tag=="")
-	for(df_row in blank_tags) {
+## This code should never run because FaultTree is now doing this already
+		for(df_row in blank_tags) {
 ## MOE sources are designated -1, while no MOE involvement designated as 0
 		if(DF$MOE[df_row]<1) {		
 			if(DF$Type[df_row]>9) {
@@ -92,7 +96,10 @@ int_vec<-c(DF$ID, DF$Type, DF$EType, DF$CParent, DF$UType)
 num_vec<-c(DF$CFR, DF$PBF, DF$CRT, DF$P1, DF$P2, DF$UP1, DF$UP2)
 
 
-outlist<-list(char_vec, int_vec, num_vec)
+outlist<-list(
+			"chars" = char_vec, 	
+			"ints" = int_vec, 
+			"nums" = num_vec)
 outlist
 
 }
