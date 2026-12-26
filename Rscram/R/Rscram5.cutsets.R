@@ -1,4 +1,4 @@
-Rscram4.cutsets <- function(DF,
+Rscram5.cutsets <- function(DF,
                           method = c("bdd", "zbdd", "mocus"),
                           limit_order = 0L,
                           cut_off = 0.0,
@@ -28,7 +28,7 @@ Rscram4.cutsets <- function(DF,
   }
 
   packed <- ftree2cpp(DF, deparse(substitute(DF)))
-  res <- .Call("calc_test4",
+  res <- .Call("calc_test5",
                packed$chars, packed$ints, packed$nums,
                as.integer(keys), as.numeric(vals),
                PACKAGE = "Rscram")

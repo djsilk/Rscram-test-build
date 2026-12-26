@@ -1,4 +1,4 @@
-Rscram4.importance<-function(DF,mission_time = 8760) {
+Rscram5.importance<-function(DF,mission_time = 8760) {
   if(!FaultTree::test.ftree(DF)) stop("first argument must be a fault tree")
   
   DFname<-paste(deparse(substitute(DF)))
@@ -32,7 +32,7 @@ Rscram4.importance<-function(DF,mission_time = 8760) {
 	}
 	
   packed <- ftree2cpp(DF, deparse(substitute(DF)))
-  res <- .Call("calc_test4",
+  res <- .Call("calc_test5",
                packed$chars, packed$ints, packed$nums,
                as.integer(keys), as.numeric(vals),
                PACKAGE = "Rscram")

@@ -3,7 +3,7 @@
 
 
 
-Rscram4.probability <- function(DF,
+Rscram5.probability <- function(DF,
                           method = c("bdd"),
 						  approx = NULL,
                           mission_time = 8760) {
@@ -25,7 +25,7 @@ Rscram4.probability <- function(DF,
 	}
 
  packed <- ftree2cpp(DF, deparse(substitute(DF)))
-  res <- .Call("calc_test4",
+  res <- .Call("calc_test5",
                packed$chars, packed$ints, packed$nums,
                as.integer(keys), as.numeric(vals),
                PACKAGE = "Rscram")
